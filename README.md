@@ -1,60 +1,86 @@
-# setup-indexing — a Claude Code / Agent skill
+# setup-indexing-skill
 
-Install a **greppable code index** so coding agents locate files and symbols
-without rescanning the whole project every session.
+A **greppable code-index installer** as a skill for Claude Code (and any agent
+that supports skills — OpenCode, Codex, Cursor). Let agents locate files and
+symbols with **one grep on one file** instead of rescanning the whole project
+every session.
+
+```
+Survey → Install index.sh → Wire up (CLAUDE.md + hook) → Validate with measurements → Report
+```
 
 The skill generates an `index.sh` that emits, per repo (or per workspace
 member), a single markdown file at `.claude/index/<member>.md` with three
-sections:
-
-- `## dirs` — directory tree
-- `## files` — every tracked + untracked-but-not-ignored file
-- `## symbols` — `path:line:definition` for every exported/public definition
-  (TS/JS incl. routes, Rust, Go, shell, Python, shebang executables)
-
-An agent answers *"where is X?"* with **one grep on one file** instead of
-fanning Glob/Grep/Read across the tree.
+sections — `## dirs`, `## files`, `## symbols` (`path:line:definition`) — so an
+agent answers *"where is X?"* without fanning Glob/Grep/Read across the tree.
 
 > Measured on a real multi-repo workspace: same accuracy as free exploration,
 > ~30% less context processed, ~40% less wall time, zero junk matches
 > (worktree / vendored copies excluded by construction via `git ls-files`).
 
-## What it does
+## How it works
 
 1. **Surveys** the project — single repo vs. multi-member workspace, submodules,
    languages present, existing ctags/LSP tooling.
-2. **Installs** `index.sh` (from [`assets/index.sh.template`](assets/index.sh.template)),
-   wires `/.claude/index/` into `.gitignore`.
-3. **Wires it up** — adds a `CLAUDE.md` section so every session knows to grep
-   the index first, plus an optional `SessionStart` hook to auto-refresh.
-4. **Validates with measurements** — syntax + full run, edge-case sandbox,
-   a measured recall check (≥7/8 elements locatable via the index alone),
+2. **Installs** `index.sh` (from `assets/index.sh.template`) and wires
+   `/.claude/index/` into `.gitignore`. Covers TS/JS (incl. routes), Rust, Go,
+   shell, Python, and shebang executables.
+3. **Wires it up** — adds a `CLAUDE.md` section so every session greps the index
+   first, plus an optional `SessionStart` hook to auto-refresh in seconds.
+4. **Validates with measurements** — syntax + full run, edge-case sandbox, a
+   measured recall check (≥7/8 elements locatable via the index alone),
    staleness detection, optional A/B benchmark.
+5. **Reports** — files installed, index sizes + generation time, validation
+   table, what was skipped.
 
-## Install the skill
+Runtime: stock **macOS bash 3.2 + BSD tools** under `set -euo pipefail`; works on
+Linux too. `git ls-files` (not find/rg) is what excludes worktrees,
+`node_modules`, and build output by construction.
 
-Drop the folder into your skills directory:
+## Install
 
 ```bash
-git clone https://github.com/Gamma-Software/setup-indexing-skill.git \
-  ~/.claude/skills/setup-indexing
+npx add-skill Gamma-Software/setup-indexing-skill           # all detected agents
+npx add-skill Gamma-Software/setup-indexing-skill --global  # globally
 ```
 
-Then in any project just ask your agent to *"set up code indexing"* — the skill
-triggers on that, on complaints that the agent re-scans the project, or on
-requests for a symbol index / code map / ctags-like setup.
+Or manually:
 
-## Design notes (why the template is the way it is)
+```bash
+git clone https://github.com/Gamma-Software/setup-indexing-skill.git
+ln -s "$PWD/setup-indexing-skill" ~/.claude/skills/setup-indexing   # or copy it
+```
 
-- Targets stock **macOS bash 3.2 + BSD tools** under `set -euo pipefail`.
-- `git ls-files` (not find/rg) — excludes worktrees, `node_modules`, build
-  output by construction. This is where the quality win comes from.
-- Index header carries HEAD **plus a working-tree fingerprint**, so `--check`
-  catches uncommitted edits (which drift line numbers), not just commits.
-- `./index.sh --check` is ~0.1s; regenerate runs in seconds.
+## Usage
 
-See [`SKILL.md`](SKILL.md) for the full procedure and
-[`references/validation.md`](references/validation.md) for the validation gates.
+Just ask — it auto-triggers ("set up code indexing", "the agent keeps
+re-scanning the repo", "make agent search faster", "give me a symbol index /
+code map") — or run `/setup-indexing`.
+
+| Agent | Global path | Project path |
+|-------|-------------|--------------|
+| Claude Code | `~/.claude/skills/setup-indexing/` | `.claude/skills/setup-indexing/` |
+| OpenCode | `~/.config/opencode/skill/setup-indexing/` | `.opencode/skill/setup-indexing/` |
+| Codex | `~/.codex/skills/setup-indexing/` | `.codex/skills/setup-indexing/` |
+| Cursor | `~/.cursor/skills/setup-indexing/` | `.cursor/skills/setup-indexing/` |
+
+## Structure
+
+```
+setup-indexing-skill/
+├── SKILL.md                  # the 5-step install+validate procedure
+├── assets/
+│   └── index.sh.template     # the index generator (copied into target project)
+├── references/
+│   └── validation.md         # the validation gates
+└── evals/
+    └── evals.json            # trigger evals
+```
+
+## Requirements
+
+- `git`, `grep`, `sort`, `cut` (stock POSIX / BSD tools)
+- bash 3.2+
 
 ## License
 
